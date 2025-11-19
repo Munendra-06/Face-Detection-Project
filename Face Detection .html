@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Face Detection System</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- Simple styling -->
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: #e5e7eb;
+        }
+
+        header {
+            background: #111827;
+            padding: 16px 32px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 22px;
+            color: #38bdf8;
+        }
+
+        nav a {
+            color: #e5e7eb;
+            margin-left: 16px;
+            text-decoration: none;P
+            font-size: 14px;
+        }
+
+        nav a:hover {
+            color: #38bdf8;
+        }
+
+        main {
+            padding: 32px 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .card {
+            background: #020617;
+            border-radius: 12px;
+            padding: 24px;
+            max-width: 900px;
+            width: 100%;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+        }
+
+        .card h2 {
+            margin-top: 0;
+            margin-bottom: 8px;
+            font-size: 20px;
+        }
+
+        .card p {
+            margin-top: 0;
+            margin-bottom: 16px;
+            color: #9ca3af;
+            font-size: 14px;
+        }
+
+        .video-container {
+            position: relative;
+            width: 100%;
+            max-width: 720px;
+            margin: 0 auto;
+            background: #020617;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid #1f2937;
+        }
+
+        video, canvas {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        #status {
+            margin-top: 12px;
+            font-size: 14px;
+        }
+
+        .controls {
+            margin-top: 16px;
+            display: flex;
+            gap: 12px;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 8px 16px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        footer {
+            text-align: center;
+            padding: 16px;
+            font-size: 12px;
+            color: #6b7280;
+            border-top: 1px solid #1f2937;
+            margin-top: 32px;
+        }
+
+        @media (max-width: 600px) {
+            header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            nav {
+                margin-top: 8px;
+            }
+        }
+    </style>
+
+    <!-- tracking.js CDN for face detection -->
+    <script src="https://cdn.jsdelivr.net/npm/tracking/build/tracking-min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tracking/build/data/face-min.js"></script>
+</head>
+<body>
+<header>
+    <h1>Face Detection System</h1>
+    <nav>
+        <a href="first.html">Home</a>
+        <a href="#detect">Detection</a>
+        <a href="table.html">Reports</a>
+    </nav>
+</header>
+
+<main>
+    <section id="detect" class="card">
+        <h2>Real-Time Face Detection</h2>
+        <p>
+            Click <b>Start Camera</b> and allow access to your webcam. This system will detect faces
+            in real time and draw boxes around them.
+        </p>
+
+        <div class="video-container">
+            <video id="video" autoplay muted playsinline></video>
+            <canvas id="overlay"></canvas>
+        </div>
+
+        <div id="status">Status: Camera not started.</div>
+
+        <div class="controls">
+            <button id="startBtn">Start Camera</button>
+            <button id="stopBtn">Stop Camera</button>
+        </div>
+    </section>
+</main>
+
+<footer>
+    &copy; 2024 Face Detection System. All rights reserved.
+</footer>
+
+<script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('overlay');
+    const context = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+
+    let stream = null;
+    let trackerTask = null;
+
+    function updateStatus(message) {
+        statusEl.textContent = 'Status: ' + message;
+    }
+
+    async function startCamera() {
+        try {
+            // Stop previous stream if any
+            if (stream) {
+                stopCamera();
+            }
+
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            video.srcObject = stream;
+
+            video.onloadedmetadata = function () {
+                video.play();
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                startTracking();
+                updateStatus('Camera started. Looking for faces...');
+            };
+        } catch (err) {
+            console.error(err);
+            updateStatus('Error accessing camera: ' + err.message);
+        }
+    }
+
+    function stopCamera() {
+        if (trackerTask) {
+            trackerTask.stop();
+            trackerTask = null;
+        }
+
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+            stream = null;
+        }
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        updateStatus('Camera stopped.');
+    }
+
+    function startTracking() {
+        const tracker = new tracking.ObjectTracker('face');
+        tracker.setInitialScale(4);
+        tracker.setStepSize(2);
+        tracker.setEdgesDensity(0.1);
+
+        trackerTask = tracking.track('#video', tracker, { camera: false });
+
+        tracker.on('track', function(event) {
+            context.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (event.data.length === 0) {
+                updateStatus('No faces detected.');
+                return;
+            }
+
+            updateStatus('Faces detected: ' + event.data.length);
+
+            event.data.forEach(function(rect) {
+                context.strokeStyle = '#22c55e';
+                context.lineWidth = 3;
+                context.strokeRect(rect.x, rect.y, rect.width, rect.height);
+            });
+        });
+    }
+
+    startBtn.addEventListener('click', startCamera);
+    stopBtn.addEventListener('click', stopCamera);
+</script>
+</body>
+</html>
